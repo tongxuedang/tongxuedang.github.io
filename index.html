@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="format-detection" content="telephone=no, email=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#000000">
+<meta name="description" content="零点星班车 · 星星，圣诞快乐">
+<title>零点星班车 · 星星，圣诞快乐</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: #000;
+    -webkit-user-select: none; user-select: none;
+    -webkit-touch-callout: none;
+    overscroll-behavior: none;
+    touch-action: none;
+  }
+  body {
+    position: fixed; inset: 0;
+    background: linear-gradient(180deg, #030b17 0%, #01050d 28%, #000 60%, #000 100%);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+                 "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  }
+
+  /* ---------- 环境光层：实时模糊画面，铺满黑边实现无缝融合 ---------- */
+  #amb {
+    position: fixed; inset: 0; z-index: 0;
+    width: 100%; height: 100%;
+    object-fit: cover;
+    filter: blur(30px) brightness(.62) saturate(1.2);
+    transform: scale(1.22);
+    transform-origin: center;
+    pointer-events: none;
+    background: #000;
+  }
+
+  /* ---------- 全屏视频：无边框、无圆角、无留白 ---------- */
+  #v {
+    position: fixed; inset: 0; z-index: 1;
+    width: 100vw; height: 100vh; height: 100dvh;
+    object-fit: contain;
+    background: transparent;
+    display: block;
+    cursor: pointer;
+  }
+
+  /* ---------- 加载 ---------- */
+  .loading {
+    position: fixed; inset: 0; z-index: 6;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(0, 0, 0, .55);
+    transition: opacity .45s ease, visibility .45s;
+    pointer-events: none;
+  }
+  .loading.hidden { opacity: 0; visibility: hidden; }
+  .loading .ring {
+    width: 34px; height: 34px; border-radius: 50%;
+    border: 2px solid rgba(246, 213, 138, .2);
+    border-top-color: #f6d58a;
+    animation: spin .9s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ---------- 播放 / 暂停 / 重播 遮罩 ---------- */
+  .overlay {
+    position: fixed; inset: 0; z-index: 4;
+    border: none; outline: none; background: transparent;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 12px;
+    color: #fff; cursor: pointer;
+    transition: opacity .4s ease, visibility .4s;
+  }
+  .overlay.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+  .playBtn {
+    position: relative;
+    width: 82px; height: 82px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(15, 22, 38, .34);
+    border: 1.5px solid rgba(255, 236, 190, .75);
+    -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+    box-shadow: 0 0 34px rgba(246, 205, 120, .35), inset 0 0 18px rgba(255, 226, 160, .12);
+    animation: beat 2s ease-in-out infinite;
+  }
+  .playBtn::before {
+    content: ""; position: absolute; inset: -10px; border-radius: 50%;
+    border: 1px solid rgba(246, 213, 138, .5);
+    animation: halo 2.2s ease-out infinite;
+  }
+  .playBtn svg { width: 36%; height: 36%; margin-left: 5%; fill: #ffe9b8; filter: drop-shadow(0 0 6px rgba(255, 214, 130, .8)); }
+  @keyframes beat {
+    0%, 100% { transform: scale(1); }
+    50%      { transform: scale(1.06); }
+  }
+  @keyframes halo {
+    0%   { transform: scale(.94); opacity: .8; }
+    100% { transform: scale(1.4); opacity: 0; }
+  }
+  .ov-label {
+    font-size: 13px; letter-spacing: .34em; text-indent: .34em;
+    color: rgba(255, 233, 184, .92);
+    text-shadow: 0 1px 10px rgba(0, 0, 0, .8);
+  }
+
+  /* ---------- 自动隐藏的控件层 ---------- */
+  .controls {
+    position: fixed; inset: 0; z-index: 5;
+    pointer-events: none;
+    opacity: 0; transition: opacity .45s ease;
+  }
+  .controls.show { opacity: 1; }
+
+  .mute {
+    position: absolute; top: calc(env(safe-area-inset-top, 0px) + 14px); right: 14px;
+    width: 42px; height: 42px; border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, .22);
+    background: rgba(8, 14, 28, .42);
+    -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+    color: #fff;
+    display: flex; align-items: center; justify-content: center;
+    pointer-events: auto; cursor: pointer;
+  }
+  .mute svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .mute:active { transform: scale(.92); }
+
+  .bar {
+    position: absolute; left: 0; right: 0; bottom: 0;
+    height: calc(env(safe-area-inset-bottom, 0px) + 26px);
+    display: flex; align-items: flex-end;
+    pointer-events: auto; cursor: pointer; touch-action: none;
+  }
+  .bar::before {
+    content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px;
+    background: rgba(255, 255, 255, .14);
+  }
+  .barFill {
+    position: relative; height: 3px; width: 0%;
+    background: linear-gradient(90deg, rgba(246, 213, 138, .7), #ffe9b0);
+    box-shadow: 0 0 10px rgba(246, 213, 138, .8);
+    pointer-events: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .playBtn, .playBtn::before { animation: none !important; }
+  }
+</style>
+</head>
+<body>
+
+  <canvas id="amb" width="36" height="64" aria-hidden="true"></canvas>
+
+  <video id="v"
+    playsinline webkit-playsinline
+    x5-playsinline="true" x5-video-player-type="h5" x5-video-player-fullscreen="false"
+    disablepictureinpicture
+    controlslist="nodownload noplaybackrate noremoteplayback"
+    preload="auto"
+    src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/X4WGbmNIhoqNpYxPBSccAnFqnub"
+    poster="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/O3z9balDeoeDdQxwCEycQwk8ngh"></video>
+
+  <div class="loading" id="loading"><div class="ring"></div></div>
+
+  <button class="overlay hidden" id="overlay" type="button" aria-label="播放">
+    <span class="playBtn">
+      <svg viewBox="0 0 24 24"><path d="M8 5.4v13.2l11-6.6z"/></svg>
+    </span>
+    <span class="ov-label" id="ovLabel">轻触播放</span>
+  </button>
+
+  <div class="controls" id="controls">
+    <button class="mute" id="muteBtn" type="button" aria-label="声音开关">
+      <svg id="icoOn" viewBox="0 0 24 24">
+        <path d="M11 5L6 9H2v6h4l5 4z"/>
+        <path d="M15.5 8.5a5 5 0 0 1 0 7"/>
+        <path d="M18.5 5.5a9 9 0 0 1 0 13"/>
+      </svg>
+      <svg id="icoOff" viewBox="0 0 24 24" style="display:none">
+        <path d="M11 5L6 9H2v6h4l5 4z"/>
+        <line x1="22" y1="9" x2="16" y2="15"/>
+        <line x1="16" y1="9" x2="22" y2="15"/>
+      </svg>
+    </button>
+    <div class="bar" id="bar"><div class="barFill" id="barFill"></div></div>
+  </div>
+
+  <script>
+(function () {
+  'use strict';
+
+  var v        = document.getElementById('v');
+  var overlay  = document.getElementById('overlay');
+  var ovLabel  = document.getElementById('ovLabel');
+  var loading  = document.getElementById('loading');
+  var controls = document.getElementById('controls');
+  var muteBtn  = document.getElementById('muteBtn');
+  var icoOn    = document.getElementById('icoOn');
+  var icoOff   = document.getElementById('icoOff');
+  var bar      = document.getElementById('bar');
+  var barFill  = document.getElementById('barFill');
+  var amb      = document.getElementById('amb');
+  var ambCtx   = amb.getContext('2d', { alpha: false });
+  var ambOK    = !!ambCtx;
+
+  /* ---------- 环境光：把当前帧画进极小画布，由 CSS 放大模糊铺满 ---------- */
+  function paintAmbient() {
+    if (!ambOK || v.readyState < 2 || !v.videoWidth) return;
+    try {
+      ambCtx.drawImage(v, 0, 0, 36, 64);
+    } catch (e) { ambOK = false; }
+  }
+  setInterval(paintAmbient, 180);
+  v.addEventListener('loadeddata', paintAmbient);
+  v.addEventListener('seeked', paintAmbient);
+  v.addEventListener('playing', paintAmbient);
+  v.addEventListener('pause', paintAmbient);
+
+  var ua = navigator.userAgent || '';
+  var isWeChat = /MicroMessenger/i.test(ua);
+  var ready = false;
+  var seeking = false;
+  var hideTimer = null;
+
+  /* ---------- 初始化 ---------- */
+  function loadSource() {
+    try {
+      var dataEl = document.getElementById('vidData');
+      if (dataEl) {
+        // 兼容内嵌 Base64 模式
+        var b64 = dataEl.textContent.replace(/\s+/g, '');
+        var bin = atob(b64);
+        var len = bin.length;
+        var buf = new Uint8Array(len);
+        for (var i = 0; i < len; i++) buf[i] = bin.charCodeAt(i);
+        var blob = new Blob([buf], { type: 'video/mp4' });
+        v.src = URL.createObjectURL(blob);
+        v.load();
+      } else {
+        v.load();
+      }
+    } catch (e) {
+      loading.classList.add('hidden');
+      ovLabel.textContent = '加载失败，请刷新';
+      overlay.classList.remove('hidden');
+    }
+  }
+
+  /* ---------- 控件自动隐藏 ---------- */
+  function showControls(autoHide) {
+    controls.classList.add('show');
+    clearTimeout(hideTimer);
+    if (autoHide) {
+      hideTimer = setTimeout(function () {
+        if (!v.paused && !v.ended && !seeking) controls.classList.remove('show');
+      }, 2400);
+    }
+  }
+  function hideControls() {
+    clearTimeout(hideTimer);
+    controls.classList.remove('show');
+  }
+
+  function showOverlay(text) {
+    ovLabel.textContent = text || '轻触播放';
+    overlay.classList.remove('hidden');
+    showControls(false);
+  }
+  function hideOverlay() {
+    overlay.classList.add('hidden');
+  }
+
+  function tryPlay() {
+    if (!ready) return;
+    var p = v.play();
+    if (p && p.catch) {
+      p.catch(function () { showOverlay('轻触播放'); });
+    }
+  }
+
+  /* ---------- 就绪 ---------- */
+  function onReady() {
+    if (ready) return;
+    ready = true;
+    loading.classList.add('hidden');
+
+    if (isWeChat) {
+      // 微信内：WeixinJSBridge 就绪后尝试带声音自动播放
+      if (window.WeixinJSBridge) {
+        tryPlay();
+      } else {
+        document.addEventListener('WeixinJSBridgeReady', tryPlay, false);
+        setTimeout(function () {
+          if (v.paused && overlay.classList.contains('hidden')) showOverlay('轻触播放');
+        }, 1400);
+      }
+    } else {
+      showOverlay('轻触播放');
+    }
+  }
+  v.addEventListener('loadeddata', onReady, { once: true });
+  v.addEventListener('loadedmetadata', function () { if (!ready) onReady(); }, { once: true });
+  v.addEventListener('error', function () {
+    loading.classList.add('hidden');
+    showOverlay('加载失败，请刷新');
+  });
+
+  /* ---------- 播放状态 ---------- */
+  v.addEventListener('play', function () {
+    hideOverlay();
+    hideControls();
+  });
+  v.addEventListener('pause', function () {
+    if (!ready) return;
+    if (v.ended || (v.duration && v.currentTime >= v.duration - 0.05)) return;
+    showOverlay('已暂停');
+  });
+  v.addEventListener('ended', function () {
+    barFill.style.width = '100%';
+    showOverlay('再看一遍');
+  });
+
+  /* ---------- 交互：点画面 暂停/继续 ---------- */
+  function togglePlay() {
+    if (!ready) return;
+    if (v.paused) {
+      if (v.ended || (v.duration && v.currentTime >= v.duration - 0.05)) v.currentTime = 0;
+      tryPlay();
+    } else {
+      v.pause();
+    }
+  }
+  overlay.addEventListener('click', function (e) { e.stopPropagation(); togglePlay(); });
+  v.addEventListener('click', function (e) { e.stopPropagation(); togglePlay(); });
+
+  // 播放中轻触画面 → 暂停并显示控件（不再二次触发）
+  document.addEventListener('click', function (e) {
+    if (e.target.closest('#muteBtn') || e.target.closest('#bar')) return;
+    if (ready && !v.paused) {
+      v.pause();
+    }
+  });
+
+  muteBtn.addEventListener('click', function (e) {
+    e.stopPropagation();
+    v.muted = !v.muted;
+    icoOn.style.display = v.muted ? 'none' : 'block';
+    icoOff.style.display = v.muted ? 'block' : 'none';
+    showControls(true);
+  });
+
+  /* ---------- 进度条 ---------- */
+  function updateBar() {
+    if (seeking || !v.duration) return;
+    barFill.style.width = Math.min(100, (v.currentTime / v.duration) * 100) + '%';
+  }
+  v.addEventListener('timeupdate', updateBar);
+  v.addEventListener('seeked', updateBar);
+
+  function seekAt(e) {
+    if (!v.duration) return;
+    var rect = bar.getBoundingClientRect();
+    var x = (e.touches ? e.touches[0].clientX : e.clientX) - rect.left;
+    var ratio = Math.max(0, Math.min(1, x / rect.width));
+    v.currentTime = ratio * v.duration;
+    barFill.style.width = (ratio * 100) + '%';
+  }
+  var hasPointer = !!window.PointerEvent;
+  function onDown(e) {
+    e.stopPropagation();
+    seeking = true;
+    seekAt(e);
+    if (hasPointer && bar.setPointerCapture) { try { bar.setPointerCapture(e.pointerId); } catch (err) {} }
+  }
+  function onMove(e) { if (seeking) { e.stopPropagation(); seekAt(e); } }
+  function onUp(e) { if (!seeking) return; seeking = false; showControls(true); }
+  if (hasPointer) {
+    bar.addEventListener('pointerdown', onDown);
+    bar.addEventListener('pointermove', onMove);
+    bar.addEventListener('pointerup', onUp);
+    bar.addEventListener('pointercancel', onUp);
+  } else {
+    bar.addEventListener('touchstart', onDown, { passive: true });
+    bar.addEventListener('touchmove', onMove, { passive: true });
+    bar.addEventListener('touchend', onUp);
+    bar.addEventListener('mousedown', onDown);
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  }
+
+  loadSource();
+})();
+</script>
+</body>
+</html>
